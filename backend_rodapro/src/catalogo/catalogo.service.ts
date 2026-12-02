@@ -1,53 +1,44 @@
 import { Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Brackets, Repository } from 'typeorm';
 import { Categoria } from '../categorias/entities/categoria.entity';
 import { Producto } from '../productos/entities/producto.entity';
+import { QueryCatalogoDto } from './dto/query-catalogo.dto';
 
 export type Disponibilidad = 'DISPONIBLE' | 'POCO_STOCK' | 'AGOTADO';
-
-export interface FiltroCatalogo {
-  q?: string;
-  idCategoria?: number;
-  soloDisponibles?: boolean;
-  page: number;
-  limit: number;
-}
 
 @Injectable()
 export class CatalogoService {
   constructor(
-    @InjectRepository(Producto) private readonly productos: Repository<Producto>,
-    @InjectRepository(Categoria) private readonly categorias: Repository<Categoria>,
-    private readonly config: ConfigService,
+    @InjectRepository(Producto) private readonly productoRepository: Repository<Producto>,
+    @InjectRepository(Categoria) private readonly categoriaRepository: Repository<Categoria>,
   ) {}
 
   /** Datos de contacto de la tienda (se configuran en el .env). */
   tienda() {
-    const direccion = this.config.get<string>('TIENDA_DIRECCION', 'Sucre, Bolivia');
+    const env = (clave: string, porDefecto = '') => (process.env[clave] ?? porDefecto).trim();
+    const direccion = env('TIENDA_DIRECCION', 'Sucre, Bolivia');
     // Cada tramo del horario va separado por "|" para mostrarlo en líneas.
-    const horarios = this.config
-      .get<string>('TIENDA_HORARIO', '')
+    const horarios = env('TIENDA_HORARIO')
       .split('|')
-      .map((h) => h.trim())
+      .map(h => h.trim())
       .filter(Boolean);
-    const lat = this.config.get<string>('TIENDA_LATITUD', '').trim();
-    const lng = this.config.get<string>('TIENDA_LONGITUD', '').trim();
+    const lat = env('TIENDA_LATITUD');
+    const lng = env('TIENDA_LONGITUD');
     // Prioridad del mapa embebido: URL de "Insertar un mapa" > coordenadas > dirección.
     const consulta = lat && lng ? `${lat},${lng}` : `${direccion}, Bolivia`;
     const mapaEmbedUrl =
-      this.config.get<string>('TIENDA_MAPA_EMBED', '').trim() ||
+      env('TIENDA_MAPA_EMBED') ||
       `https://maps.google.com/maps?q=${encodeURIComponent(consulta)}&z=16&output=embed`;
     const mapaUrl =
-      this.config.get<string>('TIENDA_MAPA_URL', '').trim() ||
+      env('TIENDA_MAPA_URL') ||
       `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(consulta)}`;
 
     return {
-      nombre: this.config.get('TIENDA_NOMBRE', 'RODAPRO'),
+      nombre: env('TIENDA_NOMBRE', 'RODAPRO'),
       direccion,
-      telefono: this.config.get('TIENDA_TELEFONO', ''),
-      whatsapp: this.config.get('TIENDA_WHATSAPP', ''),
+      telefono: env('TIENDA_TELEFONO'),
+      whatsapp: env('TIENDA_WHATSAPP'),
       horario: horarios.join(' · '),
       horarios,
       mapaUrl,
@@ -55,19 +46,18 @@ export class CatalogoService {
     };
   }
 
-  /** Solo categorías activas que tienen al menos un producto activo. */
-  categoriasConConteo() {
-    return this.categorias
-      .createQueryBuilder('c')
-      .leftJoin('c.productos', 'p', 'p.estado = true')
-      .select('c.id', 'id')
-      .addSelect('c.nombre', 'nombre')
-      .addSelect('COUNT(p.id)::int', 'total')
-      .where('c.estado = true')
-      .groupBy('c.id')
-      .addGroupBy('c.nombre')
-      .having('COUNT(p.id) > 0')
-      .orderBy('c.nombre', 'ASC')
+  /** Solo categorías que tienen al menos un producto. */
+  async categorias() {
+    return this.categoriaRepository
+      .createQueryBuilder('categorias')
+      .innerJoin('categorias.productos', 'producto', 'producto.estado = true')
+      .where('categorias.estado = true')
+      .select('categorias.id', 'id')
+      .addSelect('categorias.nombre', 'nombre')
+      .addSelect('COUNT(producto.id)::int', 'total')
+      .groupBy('categorias.id')
+      .addGroupBy('categorias.nombre')
+      .orderBy('categorias.nombre', 'ASC')
       .getRawMany<{ id: number; nombre: string; total: number }>();
   }
 
@@ -75,42 +65,58 @@ export class CatalogoService {
    * Catálogo público: NO expone precio de compra, stock exacto ni datos de auditoría.
    * Solo informa la disponibilidad (disponible / poco stock / agotado).
    */
-  async productosPublicos(f: FiltroCatalogo) {
-    const qb = this.productos
-      .createQueryBuilder('p')
-      .innerJoinAndSelect('p.categoria', 'c')
-      .where('p.estado = true')
-      .andWhere('c.estado = true');
+  async productos(query: QueryCatalogoDto) {
+    const { page = 1, search, idCategoria, soloDisponibles } = query;
+    const limit = Math.min(query.limit ?? 10, 60);
+    const skip = (page - 1) * limit;
 
-    if (f.idCategoria) qb.andWhere('p.idCategoria = :idCategoria', { idCategoria: f.idCategoria });
-    if (f.soloDisponibles) qb.andWhere('p.stock > 0');
-    if (f.q?.trim()) {
-      qb.andWhere('(p.codigo ILIKE :q OR p.nombre ILIKE :q OR p.marca ILIKE :q OR p.descripcion ILIKE :q)', {
-        q: `%${f.q.trim()}%`,
-      });
+    const qb = this.productoRepository
+      .createQueryBuilder('productos')
+      .innerJoinAndSelect('productos.categoria', 'categoria')
+      .where('productos.estado = true')
+      .andWhere('categoria.estado = true');
+
+    if (idCategoria) qb.andWhere('productos.idCategoria = :idCategoria', { idCategoria });
+    if (soloDisponibles) qb.andWhere('productos.stock > 0');
+
+    // Filtro de búsqueda en backend
+    if (search && search.trim() !== '') {
+      const texto = search.trim().slice(0, 80);
+      qb.andWhere(
+        new Brackets(subQb => {
+          subQb
+            .where('productos.codigo ILIKE :search', { search: `%${texto}%` })
+            .orWhere('productos.nombre ILIKE :search', { search: `%${texto}%` })
+            .orWhere('productos.marca ILIKE :search', { search: `%${texto}%` })
+            .orWhere('productos.descripcion ILIKE :search', { search: `%${texto}%` })
+            .orWhere('categoria.nombre ILIKE :search', { search: `%${texto}%` });
+        }),
+      );
     }
 
-    const [rows, total] = await qb
-      .orderBy('p.nombre', 'ASC')
-      .skip((f.page - 1) * f.limit)
-      .take(f.limit)
+    const [filas, total] = await qb
+      .orderBy('productos.nombre', 'ASC')
+      .skip(skip)
+      .take(limit)
       .getManyAndCount();
 
     return {
-      items: rows.map((p) => ({
+      data: filas.map(p => ({
         id: p.id,
         codigo: p.codigo,
         nombre: p.nombre,
         descripcion: p.descripcion,
         marca: p.marca,
         unidadMedida: p.unidadMedida,
+        urlImagen: p.urlImagen,
         precioVenta: p.precioVenta,
         categoria: { id: p.categoria.id, nombre: p.categoria.nombre },
         disponibilidad: this.disponibilidad(p),
       })),
       total,
-      page: f.page,
-      limit: f.limit,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
     };
   }
 

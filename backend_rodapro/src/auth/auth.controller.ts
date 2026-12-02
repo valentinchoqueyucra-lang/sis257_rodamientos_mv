@@ -1,33 +1,28 @@
-import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { CurrentUser, Public } from '../common/decorators';
-import type { AuthUser } from '../common/decorators';
+import { Body, Controller, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
 import { AuthService } from './auth.service';
-import { CambiarPasswordDto } from './dto/cambiar-password.dto';
-import { LoginDto } from './dto/login.dto';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { AuthLoginDto } from './dto/auth-login.dto';
+import { CambiarClaveDto } from './dto/cambiar-clave.dto';
+import { JwtAuthGuard } from './guards/jwt-auth.guard';
+import { CurrentUser } from './decorators/current-user.decorator';
+import { Usuario } from '../usuarios/entities/usuario.entity';
 
-@ApiTags('Autenticación')
+@ApiTags('auth')
+@ApiBearerAuth()
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(private readonly authService: AuthService) {}
 
-  @Public()
   @Post('login')
-  @HttpCode(200)
-  login(@Body() dto: LoginDto) {
-    return this.auth.login(dto);
+  @HttpCode(HttpStatus.OK)
+  async login(@Body() authLoginDto: AuthLoginDto): Promise<any> {
+    return this.authService.login(authLoginDto);
   }
 
-  @ApiBearerAuth()
-  @Get('perfil')
-  perfil(@CurrentUser() user: AuthUser) {
-    return user;
-  }
-
-  @ApiBearerAuth()
-  @Post('cambiar-password')
-  @HttpCode(200)
-  cambiarPassword(@CurrentUser() user: AuthUser, @Body() dto: CambiarPasswordDto) {
-    return this.auth.cambiarPassword(user.id, dto);
+  @UseGuards(JwtAuthGuard)
+  @Post('cambiar-clave')
+  @HttpCode(HttpStatus.OK)
+  async cambiarClave(@Body() cambiarClaveDto: CambiarClaveDto, @CurrentUser() user: Usuario) {
+    return this.authService.cambiarClave(user.id, cambiarClaveDto);
   }
 }

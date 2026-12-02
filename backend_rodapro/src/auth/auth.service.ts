@@ -1,41 +1,57 @@
-import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
-import * as bcrypt from 'bcryptjs';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { UsuariosService } from '../usuarios/usuarios.service';
-import { CambiarPasswordDto } from './dto/cambiar-password.dto';
-import { LoginDto } from './dto/login.dto';
+import { JwtService } from '@nestjs/jwt';
+import { AuthLoginDto } from './dto/auth-login.dto';
+import { CambiarClaveDto } from './dto/cambiar-clave.dto';
+import { JwtPayload } from './interfaces/jwt-payload.interface';
+import { Usuario } from '../usuarios/entities/usuario.entity';
 
 @Injectable()
 export class AuthService {
   constructor(
-    private readonly usuarios: UsuariosService,
-    private readonly jwt: JwtService,
+    private usuarioService: UsuariosService,
+    private jwtService: JwtService,
   ) {}
 
-  async login({ nombreUsuario, password }: LoginDto) {
-    const u = await this.usuarios.findByNombreUsuarioConPassword(nombreUsuario);
-    // Mismo mensaje para usuario inexistente, inactivo o clave errada.
-    if (!u || !u.estado || !(await bcrypt.compare(password, u.password))) {
-      throw new UnauthorizedException('Usuario o contraseña incorrectos');
-    }
-    const accessToken = await this.jwt.signAsync({
-      sub: u.id,
-      nombreUsuario: u.nombreUsuario,
-      rol: u.rol,
-    });
-    return {
-      accessToken,
-      usuario: { id: u.id, nombreCompleto: u.nombreCompleto, nombreUsuario: u.nombreUsuario, rol: u.rol },
-    };
+  async login(authLoginDto: AuthLoginDto): Promise<any> {
+    const { usuario, clave } = authLoginDto;
+    const usuarioOk = await this.usuarioService.validate(usuario, clave);
+
+    const payload = { sub: usuarioOk.id };
+    const access_token = await this.getAccessToken(payload);
+
+    return { ...usuarioOk, access_token };
   }
 
-  async cambiarPassword(userId: number, dto: CambiarPasswordDto) {
-    const u = await this.usuarios.findByIdConPassword(userId);
-    if (!u || !(await bcrypt.compare(dto.passwordActual, u.password))) {
-      throw new BadRequestException('La contraseña actual es incorrecta');
+  async cambiarClave(idUsuario: number, cambiarClaveDto: CambiarClaveDto) {
+    await this.usuarioService.cambiarClave(
+      idUsuario,
+      cambiarClaveDto.claveActual,
+      cambiarClaveDto.claveNueva,
+    );
+    return { mensaje: 'Clave actualizada correctamente' };
+  }
+
+  async getAccessToken(payload: JwtPayload) {
+    type StringValue = `${number}s`;
+    const accessToken = await this.jwtService.signAsync(payload, {
+      secret: process.env.JWT_TOKEN ?? 'default_secret',
+      expiresIn: process.env.JWT_TOKEN_EXPIRATION as StringValue,
+    });
+    return accessToken;
+  }
+
+  async verifyPayload(payload: JwtPayload): Promise<Usuario> {
+    let usuario: Usuario;
+
+    try {
+      usuario = await this.usuarioService.findOne(payload.sub);
+    } catch {
+      throw new UnauthorizedException(`Usuario inválido: ${payload.sub}`);
     }
-    await this.usuarios.cambiarPassword(userId, dto.passwordNueva);
-    return { message: 'Contraseña actualizada' };
+
+    if (!usuario.estado) throw new UnauthorizedException('El usuario está inactivo');
+
+    return usuario;
   }
 }
-

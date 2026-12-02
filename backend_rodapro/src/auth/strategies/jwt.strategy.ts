@@ -1,24 +1,22 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { Injectable } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
-import { AuthUser } from '../../common/decorators';
-import { UsuariosService } from '../../usuarios/usuarios.service';
+import { AuthService } from '../auth.service';
+import { JwtPayload } from '../interfaces/jwt-payload.interface';
+import { Usuario } from '../../usuarios/entities/usuario.entity';
 
 @Injectable()
-export class JwtStrategy extends PassportStrategy(Strategy) {
-  constructor(config: ConfigService, private readonly usuarios: UsuariosService) {
+export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
+  constructor(private readonly authService: AuthService) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
+      secretOrKey: process.env.JWT_TOKEN ?? '',
       ignoreExpiration: false,
-      secretOrKey: config.getOrThrow<string>('JWT_SECRET'),
+      passReqToCallback: false,
     });
   }
 
-  /** Se consulta la BD para que un usuario desactivado pierda acceso de inmediato. */
-  async validate(payload: { sub: number }): Promise<AuthUser> {
-    const u = await this.usuarios.findActiveById(payload.sub);
-    if (!u) throw new UnauthorizedException('Usuario inactivo o inexistente');
-    return { id: u.id, nombreUsuario: u.nombreUsuario, nombreCompleto: u.nombreCompleto, rol: u.rol };
+  async validate(payload: JwtPayload): Promise<Usuario> {
+    return await this.authService.verifyPayload(payload);
   }
 }

@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
-import { TypeOrmModule } from '@nestjs/typeorm';
-import { CategoriasController } from './categorias.controller';
 import { CategoriasService } from './categorias.service';
+import { CategoriasController } from './categorias.controller';
+import { TypeOrmModule } from '@nestjs/typeorm';
 import { Categoria } from './entities/categoria.entity';
 
 @Module({

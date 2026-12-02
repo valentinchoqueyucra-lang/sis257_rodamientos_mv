@@ -1,9 +1,9 @@
 import { Module } from '@nestjs/common';
-import { TypeOrmModule } from '@nestjs/typeorm';
-import { Categoria } from '../categorias/entities/categoria.entity';
-import { Producto } from '../productos/entities/producto.entity';
-import { CatalogoController } from './catalogo.controller';
 import { CatalogoService } from './catalogo.service';
+import { CatalogoController } from './catalogo.controller';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { Producto } from '../productos/entities/producto.entity';
+import { Categoria } from '../categorias/entities/categoria.entity';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Producto, Categoria])],
