@@ -1,52 +1,41 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { AuthUser, CurrentUser, Roles } from '../common/decorators';
-import { Rol } from '../common/enums';
-import { AnularDto } from '../ventas/dto/anular.dto';
+import { Controller, Get, Post, Body, Param, UseGuards, Query } from '@nestjs/common';
 import { ComprasService } from './compras.service';
 import { CreateCompraDto } from './dto/create-compra.dto';
+import { QueryComprasDto } from './dto/query-compras.dto';
+import { AnularDto } from '../common/dto/anular.dto';
+import { ApiBearerAuth } from '@nestjs/swagger';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/auth-roles.decorator';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { Rol } from '../common/enums';
+import { Usuario } from '../usuarios/entities/usuario.entity';
 
-@ApiTags('Compras')
 @ApiBearerAuth()
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(Rol.ADMINISTRADOR, Rol.ALMACENERO)
 @Controller('compras')
 export class ComprasController {
-  constructor(private readonly service: ComprasService) {}
+  constructor(private readonly comprasService: ComprasService) {}
+
+  @Post()
+  create(@Body() createCompraDto: CreateCompraDto, @CurrentUser() user: Usuario) {
+    return this.comprasService.create(createCompraDto, user.id);
+  }
 
   @Get()
-  @ApiQuery({ name: 'desde', required: false, description: 'YYYY-MM-DD' })
-  @ApiQuery({ name: 'hasta', required: false, description: 'YYYY-MM-DD' })
-  @ApiQuery({ name: 'idProveedor', required: false, type: Number })
-  @ApiQuery({ name: 'estado', required: false, type: Boolean, description: 'true = vigentes, false = anuladas' })
-  listar(
-    @Query('desde') desde?: string,
-    @Query('hasta') hasta?: string,
-    @Query('idProveedor') idProveedor?: string,
-    @Query('estado') estado?: string,
-  ) {
-    return this.service.listar({
-      desde,
-      hasta,
-      idProveedor: idProveedor ? +idProveedor : undefined,
-      estado: estado === undefined || estado === '' ? undefined : estado === 'true',
-    });
+  findAll(@Query() query: QueryComprasDto) {
+    return this.comprasService.findAll(query);
   }
 
   @Get(':id')
-  findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.service.findOne(id);
-  }
-
-  @Post()
-  @ApiOperation({ summary: 'Registrar compra (transacción: detalle, ingreso de stock, kardex y pago)' })
-  crear(@Body() dto: CreateCompraDto, @CurrentUser() user: AuthUser) {
-    return this.service.crear(dto, user.id);
+  findOne(@Param('id') id: string) {
+    return this.comprasService.findOne(+id);
   }
 
   @Roles(Rol.ADMINISTRADOR)
-  @Patch(':id/anular')
-  @ApiOperation({ summary: 'Anular compra (descuenta el stock ingresado)' })
-  anular(@Param('id', ParseIntPipe) id: number, @Body() dto: AnularDto, @CurrentUser() user: AuthUser) {
-    return this.service.anular(id, dto.motivo, user.id);
+  @Post(':id/anular')
+  anular(@Param('id') id: string, @Body() anularDto: AnularDto, @CurrentUser() user: Usuario) {
+    return this.comprasService.anular(+id, anularDto.motivo, user.id);
   }
 }

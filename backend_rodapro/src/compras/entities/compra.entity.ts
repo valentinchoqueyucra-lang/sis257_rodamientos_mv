@@ -1,55 +1,77 @@
 import {
-  Check, Column, Entity, JoinColumn, ManyToOne, OneToMany, PrimaryGeneratedColumn, Relation,
+  Check,
+  Column,
+  CreateDateColumn,
+  DeleteDateColumn,
+  Entity,
+  JoinColumn,
+  ManyToOne,
+  OneToMany,
+  PrimaryGeneratedColumn,
+  UpdateDateColumn,
 } from 'typeorm';
-import { BaseAuditEntity } from '../../common/base-audit.entity';
-import { decimalTransformer } from '../../common/transformers';
 import { Proveedor } from '../../proveedores/entities/proveedor.entity';
-import { Usuario } from '../../usuarios/entities/usuario.entity';
+import { EstadoDocumento } from '../../common/enums';
+import { decimalTransformer } from '../../common/transformers';
 import { Pago } from '../../pagos/entities/pago.entity';
+import { Usuario } from '../../usuarios/entities/usuario.entity';
 import { DetalleCompra } from './detalle-compra.entity';
 
-/** estado: true = vigente, false = anulada. */
 @Entity('compras')
 @Check('ck_compras_montos_no_negativos', '"total" >= 0 AND "descuento" >= 0')
-export class Compra extends BaseAuditEntity {
-  @PrimaryGeneratedColumn({ name: 'id_compra' })
+export class Compra {
+  @PrimaryGeneratedColumn('identity')
   id: number;
 
-  @Column({ name: 'id_proveedor', type: 'int' })
+  @Column('integer', { name: 'id_proveedor' })
   idProveedor: number;
 
-  @ManyToOne(() => Proveedor, { nullable: false })
-  @JoinColumn({ name: 'id_proveedor' })
-  proveedor: Relation<Proveedor>;
-
-  @Column({ name: 'id_usuario', type: 'int' })
+  @Column('integer', { name: 'id_usuario' })
   idUsuario: number;
 
-  @ManyToOne(() => Usuario, { nullable: false })
-  @JoinColumn({ name: 'id_usuario' })
-  usuario: Relation<Usuario>;
-
-  @Column({ type: 'timestamptz', default: () => 'now()' })
+  @Column('timestamptz', { default: () => 'now()' })
   fecha: Date;
 
-  @Column({ type: 'numeric', precision: 12, scale: 2, default: 0, transformer: decimalTransformer })
+  /** Suma de los subtotales de línea (ya con descuento por línea). */
+  @Column('numeric', { precision: 12, scale: 2, default: 0, transformer: decimalTransformer })
   subtotal: number;
 
-  @Column({ type: 'numeric', precision: 12, scale: 2, default: 0, transformer: decimalTransformer })
+  /** Descuento global (Bs.) sobre el subtotal. */
+  @Column('numeric', { precision: 12, scale: 2, default: 0, transformer: decimalTransformer })
   descuento: number;
 
-  @Column({ type: 'numeric', precision: 12, scale: 2, default: 0, transformer: decimalTransformer })
+  @Column('numeric', { precision: 12, scale: 2, default: 0, transformer: decimalTransformer })
   total: number;
 
-  @Column({ type: 'varchar', length: 255, nullable: true })
+  @Column('varchar', { length: 255, nullable: true })
   observacion: string | null;
 
-  @Column({ type: 'varchar', length: 255, nullable: true })
+  @Column('varchar', { length: 15, default: EstadoDocumento.COMPLETADA })
+  estado: string;
+
+  @Column('varchar', { length: 200, name: 'motivo_anulacion', nullable: true })
   motivoAnulacion: string | null;
 
-  @OneToMany(() => DetalleCompra, (d) => d.compra)
-  detalles: Relation<DetalleCompra>[];
+  @CreateDateColumn({ name: 'fecha_creacion' })
+  fechaCreacion: Date;
 
-  @OneToMany(() => Pago, (p) => p.compra)
-  pagos: Relation<Pago>[];
+  @UpdateDateColumn({ name: 'fecha_modificacion' })
+  fechaModificacion: Date;
+
+  @DeleteDateColumn({ name: 'fecha_eliminacion' })
+  fechaEliminacion: Date;
+
+  @ManyToOne(() => Proveedor)
+  @JoinColumn({ name: 'id_proveedor', referencedColumnName: 'id' })
+  proveedor: Proveedor;
+
+  @ManyToOne(() => Usuario)
+  @JoinColumn({ name: 'id_usuario', referencedColumnName: 'id' })
+  usuario: Usuario;
+
+  @OneToMany(() => DetalleCompra, detalle => detalle.compra)
+  detalles: DetalleCompra[];
+
+  @OneToMany(() => Pago, pago => pago.compra)
+  pagos: Pago[];
 }

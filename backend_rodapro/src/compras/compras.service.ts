@@ -1,203 +1,257 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, Repository } from 'typeorm';
-import { ReferenciaTipo, TipoMovimiento } from '../common/enums';
-import { round2 } from '../common/transformers';
+import { Brackets, DataSource, In, Repository } from 'typeorm';
+import { EstadoDocumento, ReferenciaTipo, TipoMovimiento } from '../common/enums';
+import { fechaLocal, round2 } from '../common/transformers';
 import { MovimientoInventario } from '../movimientos-inventario/entities/movimiento-inventario.entity';
 import { Pago } from '../pagos/entities/pago.entity';
 import { Producto } from '../productos/entities/producto.entity';
 import { Proveedor } from '../proveedores/entities/proveedor.entity';
 import { CreateCompraDto } from './dto/create-compra.dto';
+import { QueryComprasDto } from './dto/query-compras.dto';
 import { Compra } from './entities/compra.entity';
 import { DetalleCompra } from './entities/detalle-compra.entity';
 
 @Injectable()
 export class ComprasService {
   constructor(
-    @InjectRepository(Compra) private readonly repo: Repository<Compra>,
+    @InjectRepository(Compra) private readonly compraRepository: Repository<Compra>,
     private readonly dataSource: DataSource,
   ) {}
-
-  listar(f: { desde?: string; hasta?: string; idProveedor?: number; estado?: boolean }) {
-    const qb = this.repo
-      .createQueryBuilder('c')
-      .leftJoinAndSelect('c.proveedor', 'pr')
-      .leftJoinAndSelect('c.usuario', 'u')
-      .leftJoinAndSelect('c.pagos', 'pg')
-      .orderBy('c.fecha', 'DESC')
-      .take(500);
-    if (f.idProveedor) qb.andWhere('c.idProveedor = :idProveedor', { idProveedor: f.idProveedor });
-    if (f.estado !== undefined) qb.andWhere('c.estado = :estado', { estado: f.estado });
-    if (f.desde) qb.andWhere(`DATE(c.fecha AT TIME ZONE 'America/La_Paz') >= :desde`, { desde: f.desde });
-    if (f.hasta) qb.andWhere(`DATE(c.fecha AT TIME ZONE 'America/La_Paz') <= :hasta`, { hasta: f.hasta });
-    return qb.getMany();
-  }
-
-  async findOne(id: number) {
-    const compra = await this.repo.findOne({
-      where: { id },
-      relations: ['proveedor', 'usuario', 'detalles', 'detalles.producto', 'pagos'],
-      order: { detalles: { id: 'ASC' } },
-    });
-    if (!compra) throw new NotFoundException(`Compra #${id} no encontrada`);
-    return compra;
-  }
 
   /**
    * Registra la compra de forma atómica: guarda compra y detalle, suma stock,
    * actualiza el precio de compra del producto, registra el movimiento (ENTRADA) y el pago.
    */
-  async crear(dto: CreateCompraDto, userId: number) {
-    const ids = dto.detalles.map((d) => d.idProducto);
+  async create(createCompraDto: CreateCompraDto, idUsuario: number): Promise<Compra> {
+    const ids = createCompraDto.detalles.map(d => d.idProducto);
     if (new Set(ids).size !== ids.length) {
-      throw new BadRequestException('Hay productos repetidos en el detalle; unifique las cantidades');
+      throw new BadRequestException(
+        'Hay productos repetidos en el detalle; unifique las cantidades',
+      );
     }
 
-    const compraId = await this.dataSource.transaction(async (m) => {
-      const proveedor = await m.findOneBy(Proveedor, { id: dto.idProveedor });
-      if (!proveedor || !proveedor.estado) {
-        throw new BadRequestException('El proveedor no existe o está inactivo');
-      }
+    const compraId = await this.dataSource.transaction(async manager => {
+      const proveedor = await manager.findOneBy(Proveedor, { id: createCompraDto.idProveedor });
+      if (!proveedor) throw new BadRequestException('El proveedor no existe');
+      if (!proveedor.estado) throw new BadRequestException('El proveedor está inactivo');
 
-      const productos = await m.find(Producto, {
+      const productos = await manager.find(Producto, {
         where: { id: In(ids) },
         order: { id: 'ASC' },
         lock: { mode: 'pessimistic_write' },
       });
-      const porId = new Map(productos.map((p) => [p.id, p]));
+      const porId = new Map(productos.map(p => [p.id, p]));
 
       let subtotal = 0;
-      const lineas = dto.detalles.map((d) => {
-        const p = porId.get(d.idProducto);
-        if (!p) throw new BadRequestException(`El producto #${d.idProducto} no existe`);
-        if (!p.estado) throw new BadRequestException(`El producto "${p.nombre}" está inactivo`);
+      const lineas = createCompraDto.detalles.map(d => {
+        const producto = porId.get(d.idProducto);
+        if (!producto) throw new BadRequestException(`El producto #${d.idProducto} no existe`);
+        if (!producto.estado) {
+          throw new BadRequestException(`El producto "${producto.nombre}" está inactivo`);
+        }
         const bruto = round2(d.precioUnitario * d.cantidad);
         const descuento = round2(d.descuento ?? 0);
         if (descuento > bruto) {
-          throw new BadRequestException(`El descuento de "${p.nombre}" supera el importe de la línea`);
+          throw new BadRequestException(
+            `El descuento de "${producto.nombre}" supera el importe de la línea`,
+          );
         }
         const lineaSubtotal = round2(bruto - descuento);
         subtotal = round2(subtotal + lineaSubtotal);
-        return { producto: p, cantidad: d.cantidad, precioUnitario: d.precioUnitario, descuento, subtotal: lineaSubtotal };
+        return {
+          producto,
+          cantidad: d.cantidad,
+          precioUnitario: d.precioUnitario,
+          descuento,
+          subtotal: lineaSubtotal,
+        };
       });
 
-      const descuentoGlobal = round2(dto.descuento ?? 0);
+      const descuentoGlobal = round2(createCompraDto.descuento ?? 0);
       if (descuentoGlobal > subtotal) {
         throw new BadRequestException('El descuento global supera el subtotal');
       }
       const total = round2(subtotal - descuentoGlobal);
 
-      const compra = await m.save(
-        m.create(Compra, {
-          idProveedor: dto.idProveedor,
-          idUsuario: userId,
-          subtotal,
-          descuento: descuentoGlobal,
-          total,
-          observacion: dto.observacion ?? null,
-        }),
-      );
+      const compra = new Compra();
+      Object.assign(compra, {
+        idProveedor: createCompraDto.idProveedor,
+        idUsuario,
+        subtotal,
+        descuento: descuentoGlobal,
+        total,
+        observacion: createCompraDto.observacion ?? null,
+        estado: EstadoDocumento.COMPLETADA,
+      });
+      const compraGuardada = await manager.save(compra);
 
-      await m.save(
-        lineas.map((l) =>
-          m.create(DetalleCompra, {
-            idCompra: compra.id,
-            idProducto: l.producto.id,
-            cantidad: l.cantidad,
-            precioUnitario: l.precioUnitario,
-            descuento: l.descuento,
-            subtotal: l.subtotal,
-          }),
-        ),
-      );
+      const detalles = lineas.map(l => {
+        const detalle = new DetalleCompra();
+        Object.assign(detalle, {
+          idCompra: compraGuardada.id,
+          idProducto: l.producto.id,
+          cantidad: l.cantidad,
+          precioUnitario: l.precioUnitario,
+          descuento: l.descuento,
+          subtotal: l.subtotal,
+        });
+        return detalle;
+      });
+      await manager.save(detalles);
 
       const movimientos: MovimientoInventario[] = [];
       for (const l of lineas) {
         const anterior = l.producto.stock;
         l.producto.stock = anterior + l.cantidad;
         l.producto.precioCompra = l.precioUnitario; // último costo de compra
-        await m.save(l.producto);
-        movimientos.push(
-          m.create(MovimientoInventario, {
-            idProducto: l.producto.id,
-            idUsuario: userId,
-            tipoMovimiento: TipoMovimiento.ENTRADA,
-            cantidad: l.cantidad,
-            referenciaTipo: ReferenciaTipo.COMPRA,
-            referenciaId: compra.id,
-            stockAnterior: anterior,
-            stockResultante: l.producto.stock,
-            observacion: `Compra #${compra.id}`,
-          }),
-        );
+        await manager.save(l.producto);
+
+        const movimiento = new MovimientoInventario();
+        Object.assign(movimiento, {
+          idProducto: l.producto.id,
+          idUsuario,
+          tipoMovimiento: TipoMovimiento.ENTRADA,
+          cantidad: l.cantidad,
+          referenciaTipo: ReferenciaTipo.COMPRA,
+          referenciaId: compraGuardada.id,
+          stockAnterior: anterior,
+          stockResultante: l.producto.stock,
+          observacion: `Compra #${compraGuardada.id}`,
+        });
+        movimientos.push(movimiento);
       }
-      await m.save(movimientos);
+      await manager.save(movimientos);
 
-      await m.save(
-        m.create(Pago, {
-          idCompra: compra.id,
-          idUsuario: userId,
-          monto: total,
-          metodoPago: dto.metodoPago,
-          referencia: dto.referencia ?? null,
-        }),
-      );
+      const pago = new Pago();
+      Object.assign(pago, {
+        idCompra: compraGuardada.id,
+        idUsuario,
+        monto: total,
+        metodoPago: createCompraDto.metodoPago,
+        referencia: createCompraDto.referencia ?? null,
+      });
+      await manager.save(pago);
 
-      return compra.id;
+      return compraGuardada.id;
     });
 
     return this.findOne(compraId);
   }
 
-  /** Anula la compra: descuenta el stock ingresado (si aún alcanza) y registra el movimiento inverso. */
-  async anular(id: number, motivo: string, userId: number) {
-    await this.dataSource.transaction(async (m) => {
-      const compra = await m.findOne(Compra, { where: { id }, lock: { mode: 'pessimistic_write' } });
-      if (!compra) throw new NotFoundException(`Compra #${id} no encontrada`);
-      if (!compra.estado) throw new BadRequestException('La compra ya está anulada');
+  async findAll(query: QueryComprasDto) {
+    const { page = 1, limit = 10, search, estado, desde, hasta } = query;
+    const skip = (page - 1) * limit;
 
-      const detalles = await m.find(DetalleCompra, { where: { idCompra: id } });
-      const productos = await m.find(Producto, {
-        where: { id: In(detalles.map((d) => d.idProducto)) },
-        order: { id: 'ASC' },
+    const qb = this.compraRepository
+      .createQueryBuilder('compras')
+      .innerJoinAndSelect('compras.proveedor', 'proveedor')
+      .innerJoinAndSelect('compras.usuario', 'usuario')
+      .leftJoinAndSelect('compras.pagos', 'pagos');
+
+    if (estado) qb.andWhere('compras.estado = :estado', { estado });
+    if (desde) qb.andWhere(`${fechaLocal('compras.fecha')} >= :desde`, { desde });
+    if (hasta) qb.andWhere(`${fechaLocal('compras.fecha')} <= :hasta`, { hasta });
+
+    // Filtro de búsqueda en backend
+    if (search && search.trim() !== '') {
+      qb.andWhere(
+        new Brackets(subQb => {
+          subQb
+            .where('CAST(compras.id AS TEXT) ILIKE :search', { search: `%${search}%` })
+            .orWhere('proveedor.nombreEmpresa ILIKE :search', { search: `%${search}%` })
+            .orWhere('proveedor.nit ILIKE :search', { search: `%${search}%` })
+            .orWhere('usuario.nombreCompleto ILIKE :search', { search: `%${search}%` });
+        }),
+      );
+    }
+
+    const [data, total] = await qb
+      .orderBy('compras.fecha', 'DESC')
+      .addOrderBy('compras.id', 'DESC')
+      .skip(skip)
+      .take(limit)
+      .getManyAndCount();
+
+    return {
+      data,
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    };
+  }
+
+  async findOne(id: number): Promise<Compra> {
+    const compra = await this.compraRepository.findOne({
+      where: { id },
+      relations: { proveedor: true, usuario: true, detalles: { producto: true }, pagos: true },
+      order: { detalles: { id: 'ASC' } },
+    });
+    if (!compra) throw new NotFoundException(`La compra #${id} no existe`);
+    return compra;
+  }
+
+  /** Anula la compra: descuenta el stock ingresado (si aún alcanza) y registra el movimiento inverso. */
+  async anular(id: number, motivo: string, idUsuario: number): Promise<Compra> {
+    await this.dataSource.transaction(async manager => {
+      const compra = await manager.findOne(Compra, {
+        where: { id },
         lock: { mode: 'pessimistic_write' },
       });
-      const porId = new Map(productos.map((p) => [p.id, p]));
+      if (!compra) throw new NotFoundException(`La compra #${id} no existe`);
+      if (compra.estado === EstadoDocumento.ANULADA) {
+        throw new BadRequestException('La compra ya está anulada');
+      }
+
+      const detalles = await manager.find(DetalleCompra, {
+        where: { idCompra: id },
+        order: { idProducto: 'ASC' },
+      });
+      const productos = await manager.find(Producto, {
+        where: { id: In(detalles.map(d => d.idProducto)) },
+        order: { id: 'ASC' },
+        lock: { mode: 'pessimistic_write' },
+        withDeleted: true,
+      });
+      const porId = new Map(productos.map(p => [p.id, p]));
 
       const movimientos: MovimientoInventario[] = [];
       for (const d of detalles) {
-        const p = porId.get(d.idProducto)!;
-        if (p.stock < d.cantidad) {
+        const producto = porId.get(d.idProducto);
+        if (!producto) throw new BadRequestException(`El producto #${d.idProducto} no existe`);
+        if (producto.stock < d.cantidad) {
           throw new BadRequestException(
-            `No se puede anular: "${p.nombre}" ya tiene stock ${p.stock} y la compra ingresó ${d.cantidad} (parte ya se vendió)`,
+            `No se puede anular: "${producto.nombre}" tiene stock ${producto.stock} y la compra ingresó ${d.cantidad} (parte ya se vendió)`,
           );
         }
-        const anterior = p.stock;
-        p.stock = anterior - d.cantidad;
-        await m.save(p);
-        movimientos.push(
-          m.create(MovimientoInventario, {
-            idProducto: p.id,
-            idUsuario: userId,
-            tipoMovimiento: TipoMovimiento.SALIDA,
-            cantidad: d.cantidad,
-            referenciaTipo: ReferenciaTipo.ANULACION_COMPRA,
-            referenciaId: compra.id,
-            stockAnterior: anterior,
-            stockResultante: p.stock,
-            observacion: `Anulación de compra #${compra.id}: ${motivo}`.slice(0, 255),
-          }),
-        );
+        const anterior = producto.stock;
+        producto.stock = anterior - d.cantidad;
+        await manager.save(producto);
+
+        const movimiento = new MovimientoInventario();
+        Object.assign(movimiento, {
+          idProducto: producto.id,
+          idUsuario,
+          tipoMovimiento: TipoMovimiento.SALIDA,
+          cantidad: d.cantidad,
+          referenciaTipo: ReferenciaTipo.ANULACION_COMPRA,
+          referenciaId: compra.id,
+          stockAnterior: anterior,
+          stockResultante: producto.stock,
+          observacion: `Anulación de compra #${compra.id}: ${motivo}`.slice(0, 255),
+        });
+        movimientos.push(movimiento);
       }
-      await m.save(movimientos);
+      await manager.save(movimientos);
 
-      const pagos = await m.find(Pago, { where: { idCompra: id } });
-      pagos.forEach((pg) => (pg.estado = false));
-      await m.save(pagos);
+      const pagos = await manager.find(Pago, { where: { idCompra: id } });
+      pagos.forEach(pago => (pago.anulado = true));
+      await manager.save(pagos);
 
-      compra.estado = false;
+      compra.estado = EstadoDocumento.ANULADA;
       compra.motivoAnulacion = motivo;
-      await m.save(compra);
+      await manager.save(compra);
     });
     return this.findOne(id);
   }

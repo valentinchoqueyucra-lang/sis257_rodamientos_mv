@@ -1,49 +1,53 @@
 import {
-  Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Put, Query,
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+  UseGuards,
+  Query,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { Roles } from '../common/decorators';
-import { Rol } from '../common/enums';
 import { ClientesService } from './clientes.service';
 import { CreateClienteDto } from './dto/create-cliente.dto';
 import { UpdateClienteDto } from './dto/update-cliente.dto';
+import { ApiBearerAuth } from '@nestjs/swagger';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/auth-roles.decorator';
+import { Rol } from '../common/enums';
+import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 
-@ApiTags('Clientes')
 @ApiBearerAuth()
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(Rol.ADMINISTRADOR, Rol.VENDEDOR)
 @Controller('clientes')
 export class ClientesController {
-  constructor(private readonly service: ClientesService) {}
+  constructor(private readonly clientesService: ClientesService) {}
+
+  @Post()
+  create(@Body() createClienteDto: CreateClienteDto) {
+    return this.clientesService.create(createClienteDto);
+  }
 
   @Get()
-  @ApiQuery({ name: 'soloActivos', required: false, type: Boolean })
-  findAll(@Query('soloActivos') soloActivos?: string) {
-    return this.service.findAll(soloActivos === 'true');
+  findAll(@Query() query: PaginationQueryDto) {
+    return this.clientesService.findAll(query);
   }
 
   @Get(':id')
-  findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.service.findOne(id);
+  findOne(@Param('id') id: string) {
+    return this.clientesService.findOne(+id);
   }
 
-  @Post()
-  create(@Body() dto: CreateClienteDto) {
-    return this.service.create(dto);
-  }
-
-  @Put(':id')
-  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateClienteDto) {
-    return this.service.update(id, dto);
+  @Patch(':id')
+  update(@Param('id') id: string, @Body() updateClienteDto: UpdateClienteDto) {
+    return this.clientesService.update(+id, updateClienteDto);
   }
 
   @Delete(':id')
-  @ApiOperation({ summary: 'Borrado lógico (estado = false)' })
-  remove(@Param('id', ParseIntPipe) id: number) {
-    return this.service.remove(id);
-  }
-
-  @Patch(':id/restaurar')
-  restore(@Param('id', ParseIntPipe) id: number) {
-    return this.service.restore(id);
+  remove(@Param('id') id: string) {
+    return this.clientesService.remove(+id);
   }
 }

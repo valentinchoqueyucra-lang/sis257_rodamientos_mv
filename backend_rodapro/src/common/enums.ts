@@ -32,3 +32,9 @@ export enum TipoDocumento {
   CARNET_EXTRANJERO = 'CARNET_EXTRANJERO',
   PASAPORTE = 'PASAPORTE',
 }
+
+/** Estado de una venta o compra. */
+export enum EstadoDocumento {
+  COMPLETADA = 'COMPLETADA',
+  ANULADA = 'ANULADA',
+}
