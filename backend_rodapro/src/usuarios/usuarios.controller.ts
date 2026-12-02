@@ -1,49 +1,64 @@
 import {
-  Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Put, Query,
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+  Query,
+  UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { Roles } from '../common/decorators';
-import { Rol } from '../common/enums';
+import { UsuariosService } from './usuarios.service';
 import { CreateUsuarioDto } from './dto/create-usuario.dto';
 import { UpdateUsuarioDto } from './dto/update-usuario.dto';
-import { UsuariosService } from './usuarios.service';
+import { ApiBearerAuth } from '@nestjs/swagger';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/auth-roles.decorator';
+import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { Usuario } from './entities/usuario.entity';
+import { Rol } from '../common/enums';
 
-@ApiTags('Usuarios')
 @ApiBearerAuth()
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(Rol.ADMINISTRADOR)
 @Controller('usuarios')
 export class UsuariosController {
-  constructor(private readonly service: UsuariosService) {}
+  constructor(private readonly usuariosService: UsuariosService) {}
+
+  @Post()
+  create(@Body() createUsuarioDto: CreateUsuarioDto) {
+    return this.usuariosService.create(createUsuarioDto);
+  }
 
   @Get()
-  @ApiQuery({ name: 'soloActivos', required: false, type: Boolean })
-  findAll(@Query('soloActivos') soloActivos?: string) {
-    return this.service.findAll(soloActivos === 'true');
+  findAll(@Query() query: PaginationQueryDto) {
+    return this.usuariosService.findAll(query);
   }
 
   @Get(':id')
-  findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.service.findOne(id);
+  findOne(@Param('id') id: string) {
+    return this.usuariosService.findOne(+id);
   }
 
-  @Post()
-  create(@Body() dto: CreateUsuarioDto) {
-    return this.service.create(dto);
+  @Patch(':id')
+  update(
+    @Param('id') id: string,
+    @Body() updateUsuarioDto: UpdateUsuarioDto,
+    @CurrentUser() actual: Usuario,
+  ) {
+    return this.usuariosService.update(+id, updateUsuarioDto, actual.id);
   }
 
-  @Put(':id')
-  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateUsuarioDto) {
-    return this.service.update(id, dto);
+  @Post(':id/restablecer-clave')
+  restablecerClave(@Param('id') id: string) {
+    return this.usuariosService.restablecerClave(+id);
   }
 
   @Delete(':id')
-  @ApiOperation({ summary: 'Borrado lógico (estado = false)' })
-  remove(@Param('id', ParseIntPipe) id: number) {
-    return this.service.remove(id);
-  }
-
-  @Patch(':id/restaurar')
-  restore(@Param('id', ParseIntPipe) id: number) {
-    return this.service.restore(id);
+  remove(@Param('id') id: string, @CurrentUser() actual: Usuario) {
+    return this.usuariosService.remove(+id, actual.id);
   }
 }

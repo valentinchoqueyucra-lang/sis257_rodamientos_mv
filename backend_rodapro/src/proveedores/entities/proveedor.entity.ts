@@ -1,23 +1,41 @@
-import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
-import { BaseAuditEntity } from '../../common/base-audit.entity';
+import {
+  Column,
+  CreateDateColumn,
+  DeleteDateColumn,
+  Entity,
+  PrimaryGeneratedColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 
 @Entity('proveedores')
-export class Proveedor extends BaseAuditEntity {
-  @PrimaryGeneratedColumn({ name: 'id_proveedor' })
+export class Proveedor {
+  @PrimaryGeneratedColumn('identity')
   id: number;
 
-  @Column({ type: 'varchar', length: 150 })
+  @Column('varchar', { length: 150, name: 'nombre_empresa' })
   nombreEmpresa: string;
 
-  @Column({ type: 'varchar', length: 30, unique: true })
+  @Column('varchar', { length: 30, unique: true })
   nit: string;
 
-  @Column({ type: 'varchar', length: 30, nullable: true })
+  @Column('varchar', { length: 30, nullable: true })
   telefono: string | null;
 
-  @Column({ type: 'varchar', length: 255, nullable: true })
+  @Column('varchar', { length: 255, nullable: true })
   direccion: string | null;
 
-  @Column({ type: 'varchar', length: 120, nullable: true })
+  @Column('varchar', { length: 120, nullable: true })
   email: string | null;
+
+  @Column('boolean', { default: true })
+  estado: boolean;
+
+  @CreateDateColumn({ name: 'fecha_creacion' })
+  fechaCreacion: Date;
+
+  @UpdateDateColumn({ name: 'fecha_modificacion' })
+  fechaModificacion: Date;
+
+  @DeleteDateColumn({ name: 'fecha_eliminacion' })
+  fechaEliminacion: Date;
 }

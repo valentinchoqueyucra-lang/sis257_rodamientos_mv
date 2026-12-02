@@ -1,52 +1,41 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { AuthUser, CurrentUser, Roles } from '../common/decorators';
-import { Rol } from '../common/enums';
-import { AnularDto } from './dto/anular.dto';
-import { CreateVentaDto } from './dto/create-venta.dto';
+import { Controller, Get, Post, Body, Param, UseGuards, Query } from '@nestjs/common';
 import { VentasService } from './ventas.service';
+import { CreateVentaDto } from './dto/create-venta.dto';
+import { QueryVentasDto } from './dto/query-ventas.dto';
+import { AnularDto } from '../common/dto/anular.dto';
+import { ApiBearerAuth } from '@nestjs/swagger';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/auth-roles.decorator';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { Rol } from '../common/enums';
+import { Usuario } from '../usuarios/entities/usuario.entity';
 
-@ApiTags('Ventas')
 @ApiBearerAuth()
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(Rol.ADMINISTRADOR, Rol.VENDEDOR)
 @Controller('ventas')
 export class VentasController {
-  constructor(private readonly service: VentasService) {}
+  constructor(private readonly ventasService: VentasService) {}
+
+  @Post()
+  create(@Body() createVentaDto: CreateVentaDto, @CurrentUser() user: Usuario) {
+    return this.ventasService.create(createVentaDto, user.id);
+  }
 
   @Get()
-  @ApiQuery({ name: 'desde', required: false, description: 'YYYY-MM-DD' })
-  @ApiQuery({ name: 'hasta', required: false, description: 'YYYY-MM-DD' })
-  @ApiQuery({ name: 'idCliente', required: false, type: Number })
-  @ApiQuery({ name: 'estado', required: false, type: Boolean, description: 'true = vigentes, false = anuladas' })
-  listar(
-    @Query('desde') desde?: string,
-    @Query('hasta') hasta?: string,
-    @Query('idCliente') idCliente?: string,
-    @Query('estado') estado?: string,
-  ) {
-    return this.service.listar({
-      desde,
-      hasta,
-      idCliente: idCliente ? +idCliente : undefined,
-      estado: estado === undefined || estado === '' ? undefined : estado === 'true',
-    });
+  findAll(@Query() query: QueryVentasDto) {
+    return this.ventasService.findAll(query);
   }
 
   @Get(':id')
-  findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.service.findOne(id);
-  }
-
-  @Post()
-  @ApiOperation({ summary: 'Registrar venta (transacción: detalle, stock, kardex y pago)' })
-  crear(@Body() dto: CreateVentaDto, @CurrentUser() user: AuthUser) {
-    return this.service.crear(dto, user.id);
+  findOne(@Param('id') id: string) {
+    return this.ventasService.findOne(+id);
   }
 
   @Roles(Rol.ADMINISTRADOR)
-  @Patch(':id/anular')
-  @ApiOperation({ summary: 'Anular venta (revierte stock y registra movimiento inverso)' })
-  anular(@Param('id', ParseIntPipe) id: number, @Body() dto: AnularDto, @CurrentUser() user: AuthUser) {
-    return this.service.anular(id, dto.motivo, user.id);
+  @Post(':id/anular')
+  anular(@Param('id') id: string, @Body() anularDto: AnularDto, @CurrentUser() user: Usuario) {
+    return this.ventasService.anular(+id, anularDto.motivo, user.id);
   }
 }

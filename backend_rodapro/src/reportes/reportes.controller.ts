@@ -1,19 +1,20 @@
-import { Controller, Get } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Roles } from '../common/decorators';
-import { Rol } from '../common/enums';
+import { Controller, Get, UseGuards } from '@nestjs/common';
 import { ReportesService } from './reportes.service';
+import { ApiBearerAuth } from '@nestjs/swagger';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/auth-roles.decorator';
+import { Rol } from '../common/enums';
 
-@ApiTags('Reportes')
 @ApiBearerAuth()
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(Rol.ADMINISTRADOR)
 @Controller('reportes')
 export class ReportesController {
-  constructor(private readonly service: ReportesService) {}
+  constructor(private readonly reportesService: ReportesService) {}
 
   @Get('resumen')
-  @ApiOperation({ summary: 'Indicadores del tablero: ventas, compras, stock bajo, top productos' })
   resumen() {
-    return this.service.resumen();
+    return this.reportesService.resumen();
   }
 }
