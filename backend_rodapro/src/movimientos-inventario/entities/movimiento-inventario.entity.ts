@@ -1,56 +1,68 @@
 import {
-  Check, Column, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn, Relation,
+  Column,
+  CreateDateColumn,
+  DeleteDateColumn,
+  Entity,
+  JoinColumn,
+  ManyToOne,
+  PrimaryGeneratedColumn,
+  UpdateDateColumn,
 } from 'typeorm';
-import { BaseAuditEntity } from '../../common/base-audit.entity';
-import { ReferenciaTipo, TipoMovimiento } from '../../common/enums';
 import { Producto } from '../../productos/entities/producto.entity';
 import { Usuario } from '../../usuarios/entities/usuario.entity';
 
 /** Kardex: cada cambio de stock deja una fila aquí. */
 @Entity('movimientos_inventario')
-@Index('ix_movimientos_inventario_producto_fecha', ['idProducto', 'fecha'])
-@Check('ck_movimientos_inventario_cantidad_positiva', '"cantidad" > 0')
-export class MovimientoInventario extends BaseAuditEntity {
-  @PrimaryGeneratedColumn({ name: 'id_movimiento' })
+export class MovimientoInventario {
+  @PrimaryGeneratedColumn('identity')
   id: number;
 
-  @Column({ name: 'id_producto', type: 'int' })
+  @Column('integer', { name: 'id_producto' })
   idProducto: number;
 
-  @ManyToOne(() => Producto, { nullable: false })
-  @JoinColumn({ name: 'id_producto' })
-  producto: Relation<Producto>;
-
-  @Column({ name: 'id_usuario', type: 'int' })
+  @Column('integer', { name: 'id_usuario' })
   idUsuario: number;
 
-  @ManyToOne(() => Usuario, { nullable: false })
-  @JoinColumn({ name: 'id_usuario' })
-  usuario: Relation<Usuario>;
-
-  @Column({ type: 'timestamptz', default: () => 'now()' })
+  @Column('timestamptz', { default: () => 'now()' })
   fecha: Date;
 
-  @Column({ type: 'enum', enum: TipoMovimiento })
-  tipoMovimiento: TipoMovimiento;
+  @Column('varchar', { length: 10, name: 'tipo_movimiento' })
+  tipoMovimiento: string;
 
   /** Siempre positiva; el sentido lo da tipoMovimiento. */
-  @Column({ type: 'int' })
+  @Column('integer')
   cantidad: number;
 
-  @Column({ type: 'enum', enum: ReferenciaTipo })
-  referenciaTipo: ReferenciaTipo;
+  @Column('varchar', { length: 20, name: 'referencia_tipo' })
+  referenciaTipo: string;
 
   /** Id de la venta / compra / producto que originó el movimiento. */
-  @Column({ type: 'int', nullable: true })
+  @Column('integer', { name: 'referencia_id', nullable: true })
   referenciaId: number | null;
 
-  @Column({ type: 'int' })
+  @Column('integer', { name: 'stock_anterior' })
   stockAnterior: number;
 
-  @Column({ type: 'int' })
+  @Column('integer', { name: 'stock_resultante' })
   stockResultante: number;
 
-  @Column({ type: 'varchar', length: 255, nullable: true })
+  @Column('varchar', { length: 255, nullable: true })
   observacion: string | null;
+
+  @CreateDateColumn({ name: 'fecha_creacion' })
+  fechaCreacion: Date;
+
+  @UpdateDateColumn({ name: 'fecha_modificacion' })
+  fechaModificacion: Date;
+
+  @DeleteDateColumn({ name: 'fecha_eliminacion' })
+  fechaEliminacion: Date;
+
+  @ManyToOne(() => Producto)
+  @JoinColumn({ name: 'id_producto', referencedColumnName: 'id' })
+  producto: Producto;
+
+  @ManyToOne(() => Usuario)
+  @JoinColumn({ name: 'id_usuario', referencedColumnName: 'id' })
+  usuario: Usuario;
 }

@@ -1,25 +1,63 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { MetodoPago } from '../common/enums';
+import { Brackets, Repository } from 'typeorm';
 import { Pago } from './entities/pago.entity';
+import { QueryPagosDto } from './dto/query-pagos.dto';
+import { fechaLocal } from '../common/transformers';
 
 @Injectable()
 export class PagosService {
-  constructor(@InjectRepository(Pago) private readonly repo: Repository<Pago>) {}
+  constructor(@InjectRepository(Pago) private readonly pagoRepository: Repository<Pago>) {}
 
-  /** tipo: 'VENTA' (cobros) | 'COMPRA' (pagos a proveedores). Máx. 500 filas. */
-  listar(f: { tipo?: 'VENTA' | 'COMPRA'; metodoPago?: MetodoPago; desde?: string; hasta?: string }) {
-    const qb = this.repo
-      .createQueryBuilder('pg')
-      .leftJoinAndSelect('pg.usuario', 'u')
-      .orderBy('pg.fecha', 'DESC')
-      .take(500);
-    if (f.tipo === 'VENTA') qb.andWhere('pg.idVenta IS NOT NULL');
-    if (f.tipo === 'COMPRA') qb.andWhere('pg.idCompra IS NOT NULL');
-    if (f.metodoPago) qb.andWhere('pg.metodoPago = :mp', { mp: f.metodoPago });
-    if (f.desde) qb.andWhere(`DATE(pg.fecha AT TIME ZONE 'America/La_Paz') >= :desde`, { desde: f.desde });
-    if (f.hasta) qb.andWhere(`DATE(pg.fecha AT TIME ZONE 'America/La_Paz') <= :hasta`, { hasta: f.hasta });
-    return qb.getMany();
+  async findAll(query: QueryPagosDto) {
+    const { page = 1, limit = 10, search, metodoPago, tipo, desde, hasta } = query;
+    const skip = (page - 1) * limit;
+
+    const qb = this.pagoRepository
+      .createQueryBuilder('pagos')
+      .innerJoinAndSelect('pagos.usuario', 'usuario');
+
+    if (tipo === 'VENTA') qb.andWhere('pagos.idVenta IS NOT NULL');
+    if (tipo === 'COMPRA') qb.andWhere('pagos.idCompra IS NOT NULL');
+    if (metodoPago) qb.andWhere('pagos.metodoPago = :metodoPago', { metodoPago });
+    if (desde) qb.andWhere(`${fechaLocal('pagos.fecha')} >= :desde`, { desde });
+    if (hasta) qb.andWhere(`${fechaLocal('pagos.fecha')} <= :hasta`, { hasta });
+
+    // Filtro de búsqueda en backend
+    if (search && search.trim() !== '') {
+      qb.andWhere(
+        new Brackets(subQb => {
+          subQb
+            .where('pagos.referencia ILIKE :search', { search: `%${search}%` })
+            .orWhere('usuario.nombreCompleto ILIKE :search', { search: `%${search}%` })
+            .orWhere('CAST(pagos.idVenta AS TEXT) ILIKE :search', { search: `%${search}%` })
+            .orWhere('CAST(pagos.idCompra AS TEXT) ILIKE :search', { search: `%${search}%` });
+        }),
+      );
+    }
+
+    const [data, total] = await qb
+      .orderBy('pagos.fecha', 'DESC')
+      .addOrderBy('pagos.id', 'DESC')
+      .skip(skip)
+      .take(limit)
+      .getManyAndCount();
+
+    return {
+      data,
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    };
+  }
+
+  async findOne(id: number): Promise<Pago> {
+    const pago = await this.pagoRepository.findOne({
+      where: { id },
+      relations: { usuario: true },
+    });
+    if (!pago) throw new NotFoundException('El pago no existe');
+    return pago;
   }
 }

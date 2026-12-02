@@ -1,28 +1,26 @@
-import { Controller, Get, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { Roles } from '../common/decorators';
-import { MetodoPago, Rol } from '../common/enums';
+import { Controller, Get, Param, UseGuards, Query } from '@nestjs/common';
 import { PagosService } from './pagos.service';
+import { QueryPagosDto } from './dto/query-pagos.dto';
+import { ApiBearerAuth } from '@nestjs/swagger';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/auth-roles.decorator';
+import { Rol } from '../common/enums';
 
-/** Los pagos se generan al registrar ventas y compras; aquí solo se consultan. */
-@ApiTags('Pagos')
 @ApiBearerAuth()
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(Rol.ADMINISTRADOR, Rol.VENDEDOR)
 @Controller('pagos')
 export class PagosController {
-  constructor(private readonly service: PagosService) {}
+  constructor(private readonly pagosService: PagosService) {}
 
   @Get()
-  @ApiQuery({ name: 'tipo', required: false, enum: ['VENTA', 'COMPRA'] })
-  @ApiQuery({ name: 'metodoPago', required: false, enum: MetodoPago })
-  @ApiQuery({ name: 'desde', required: false, description: 'YYYY-MM-DD' })
-  @ApiQuery({ name: 'hasta', required: false, description: 'YYYY-MM-DD' })
-  listar(
-    @Query('tipo') tipo?: 'VENTA' | 'COMPRA',
-    @Query('metodoPago') metodoPago?: MetodoPago,
-    @Query('desde') desde?: string,
-    @Query('hasta') hasta?: string,
-  ) {
-    return this.service.listar({ tipo, metodoPago, desde, hasta });
+  findAll(@Query() query: QueryPagosDto) {
+    return this.pagosService.findAll(query);
+  }
+
+  @Get(':id')
+  findOne(@Param('id') id: string) {
+    return this.pagosService.findOne(+id);
   }
 }
