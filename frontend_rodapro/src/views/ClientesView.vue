@@ -1,28 +1,48 @@
 <script setup lang="ts">
-import CrudView from '../components/CrudView.vue';
-import { documentoCliente, nombreCliente, OPCIONES_DOCUMENTO } from '../utils/format';
-import type { CrudColumn, CrudField } from '../types';
+import ClienteList from '@/components/cliente/ClienteList.vue'
+import ClienteSave from '@/components/cliente/ClienteSave.vue'
+import { Button } from 'primevue'
+import { computed, ref } from 'vue'
 
-const columns: CrudColumn[] = [
-  { key: 'nombre', label: 'Nombre' },
-  { key: 'apellido', label: 'Apellido' },
-  { key: 'ciNit', label: 'Documento', format: (_v, f) => documentoCliente(f) },
-  { key: 'telefono', label: 'Teléfono' },
-  { key: 'direccion', label: 'Dirección' },
-];
-const fields: CrudField[] = [
-  { key: 'nombre', label: 'Nombre', required: true, maxlength: 100 },
-  { key: 'apellido', label: 'Apellido', maxlength: 100 },
-  { key: 'tipoDocumento', label: 'Tipo de documento', type: 'select', required: true, default: 'CI', options: OPCIONES_DOCUMENTO },
-  { key: 'ciNit', label: 'Número de documento', required: true, maxlength: 30, help: 'Debe ser único. Solo letras, números y guion.' },
-  { key: 'telefono', label: 'Teléfono', maxlength: 30 },
-  { key: 'direccion', label: 'Dirección', type: 'textarea', maxlength: 255, col: 'col-12' },
-];
+const mostrarDialog = ref<boolean>(false)
+const clienteListRef = ref<typeof ClienteList | null>(null)
+const clienteEdit = ref<any>(null)
+const puedeCrear = computed(() => true)
+
+function handleCreate() {
+  clienteEdit.value = null
+  mostrarDialog.value = true
+}
+
+function handleEdit(cliente: any) {
+  clienteEdit.value = cliente
+  mostrarDialog.value = true
+}
+
+function handleSave() {
+  clienteListRef.value?.obtenerLista()
+}
+
+function handleCloseDialog() {
+  mostrarDialog.value = false
+}
 </script>
 
 <template>
-  <CrudView
-    endpoint="/clientes" entidad="cliente" :columns="columns" :fields="fields"
-    :nombre-fila="(r) => nombreCliente({ nombre: String(r.nombre), apellido: (r.apellido as string | null) ?? null })"
-  />
+  <div class="rp-card p-3">
+    <div class="d-flex align-items-center justify-content-between mb-3">
+      <h2 class="h4 m-0">Clientes</h2>
+      <Button v-if="puedeCrear" label="Crear Nuevo" icon="pi pi-plus" @click="handleCreate" />
+    </div>
+    <ClienteList ref="clienteListRef" @edit="handleEdit" />
+    <ClienteSave
+      :mostrar="mostrarDialog"
+      :cliente="clienteEdit"
+      :modoEdicion="!!clienteEdit"
+      @guardar="handleSave"
+      @close="handleCloseDialog"
+    />
+  </div>
 </template>
+
+<style scoped></style>

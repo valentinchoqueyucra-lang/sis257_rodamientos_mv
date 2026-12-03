@@ -1,94 +1,77 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
-import http from "../api/http";
-import { useAuthStore } from "../stores/auth";
-import { useToast } from "../composables/useToast";
-import { bs, errorMessage } from "../utils/format";
-import type { Producto, ReporteResumen, Rol } from "../types";
+import { computed, onMounted, ref } from 'vue'
+import http from '@/plugins/axios'
+import { useAuthStore } from '@/stores/index'
+import { bs, errorMessage } from '@/helpers'
+import type { Producto } from '@/models/producto'
+import type { ReporteResumen } from '@/models/reporte'
+import type { Rol } from '@/models/usuario'
 
-const auth = useAuthStore();
-const toast = useToast();
-const resumen = ref<ReporteResumen | null>(null);
-const stockBajo = ref<Producto[]>([]);
-const esAdmin = computed(() => auth.hasRole("ADMINISTRADOR"));
+const auth = useAuthStore()
+const resumen = ref<ReporteResumen | null>(null)
+const stockBajo = ref<Producto[]>([])
+const esAdmin = computed(() => auth.rol === 'ADMINISTRADOR')
 
 onMounted(async () => {
   try {
     const [bajo, res] = await Promise.all([
-      http.get<Producto[]>("/productos/stock-bajo"),
-      esAdmin.value
-        ? http.get<ReporteResumen>("/reportes/resumen")
-        : Promise.resolve(null),
-    ]);
-    stockBajo.value = bajo.data;
-    resumen.value = res?.data ?? null;
-  } catch (e) {
-    toast.error(errorMessage(e));
+      http.get<Producto[]>('productos/stock-bajo'),
+      esAdmin.value ? http.get<ReporteResumen>('reportes/resumen') : Promise.resolve(null),
+    ])
+    stockBajo.value = bajo.data
+    resumen.value = res?.data ?? null
+  } catch (error) {
+    alert(errorMessage(error))
   }
-});
+})
 
 const maxDia = computed(() =>
   Math.max(1, ...(resumen.value?.ultimos7Dias ?? []).map((d) => d.total)),
-);
+)
 const dia = (iso: string): string =>
-  new Date(iso + "T12:00:00").toLocaleDateString("es-BO", {
-    weekday: "short",
-    day: "2-digit",
-  });
+  new Date(iso + 'T12:00:00').toLocaleDateString('es-BO', { weekday: 'short', day: '2-digit' })
 
 interface Acceso {
-  to: string;
-  label: string;
-  icon: string;
-  roles: Rol[];
+  to: string
+  label: string
+  icon: string
+  roles: Rol[]
 }
 const accesos: Acceso[] = [
   {
-    to: "/panel/ventas/nueva",
-    label: "Nueva venta",
-    icon: "bi-cart-plus",
-    roles: ["ADMINISTRADOR", "VENDEDOR"],
+    to: '/punto-venta',
+    label: 'Nueva venta',
+    icon: 'bi-cart-plus',
+    roles: ['ADMINISTRADOR', 'VENDEDOR'],
   },
   {
-    to: "/panel/compras/nueva",
-    label: "Nueva compra",
-    icon: "bi-bag-plus",
-    roles: ["ADMINISTRADOR", "ALMACENERO"],
+    to: '/compras/nueva',
+    label: 'Nueva compra',
+    icon: 'bi-bag-plus',
+    roles: ['ADMINISTRADOR', 'ALMACENERO'],
   },
   {
-    to: "/panel/productos",
-    label: "Productos",
-    icon: "bi-gear-wide-connected",
-    roles: ["ADMINISTRADOR", "VENDEDOR", "ALMACENERO"],
+    to: '/productos',
+    label: 'Productos',
+    icon: 'bi-gear-wide-connected',
+    roles: ['ADMINISTRADOR', 'VENDEDOR', 'ALMACENERO'],
   },
   {
-    to: "/panel/movimientos-inventario",
-    label: "Inventario",
-    icon: "bi-boxes",
-    roles: ["ADMINISTRADOR", "ALMACENERO"],
+    to: '/movimientos-inventario',
+    label: 'Inventario',
+    icon: 'bi-boxes',
+    roles: ['ADMINISTRADOR', 'ALMACENERO'],
   },
-  {
-    to: "/panel/clientes",
-    label: "Clientes",
-    icon: "bi-people",
-    roles: ["ADMINISTRADOR", "VENDEDOR"],
-  },
-  {
-    to: "/panel/proveedores",
-    label: "Proveedores",
-    icon: "bi-truck",
-    roles: ["ADMINISTRADOR", "ALMACENERO"],
-  },
-];
+]
 const accesosVisibles = computed(() =>
   accesos.filter((a) => auth.rol && a.roles.includes(auth.rol)),
-);
+)
 </script>
 
 <template>
   <div>
     <p class="text-muted">
-      Hola, <strong>{{ auth.user?.nombreCompleto }}</strong
+      Hola, <strong>{{ auth.nombreCompleto }}</strong
       >. Este es el estado de la tienda.
     </p>
 
@@ -110,13 +93,9 @@ const accesosVisibles = computed(() =>
             <div>
               <div class="label">Ventas de hoy</div>
               <div class="value">{{ bs(resumen.ventasHoy.total) }}</div>
-              <small class="text-muted"
-                >{{ resumen.ventasHoy.cantidad }} ventas</small
-              >
+              <small class="text-muted">{{ resumen.ventasHoy.cantidad }} ventas</small>
             </div>
-            <div class="icon bg-success-subtle text-success">
-              <i class="bi bi-cash-stack"></i>
-            </div>
+            <div class="icon bg-success-subtle text-success"><i class="bi bi-cash-stack"></i></div>
           </div>
         </div>
         <div class="col-6 col-xl-3">
@@ -124,9 +103,7 @@ const accesosVisibles = computed(() =>
             <div>
               <div class="label">Ventas del mes</div>
               <div class="value">{{ bs(resumen.ventasMes.total) }}</div>
-              <small class="text-muted"
-                >{{ resumen.ventasMes.cantidad }} ventas</small
-              >
+              <small class="text-muted">{{ resumen.ventasMes.cantidad }} ventas</small>
             </div>
             <div class="icon bg-primary-subtle text-primary">
               <i class="bi bi-graph-up-arrow"></i>
@@ -138,13 +115,9 @@ const accesosVisibles = computed(() =>
             <div>
               <div class="label">Compras del mes</div>
               <div class="value">{{ bs(resumen.comprasMes.total) }}</div>
-              <small class="text-muted"
-                >{{ resumen.comprasMes.cantidad }} compras</small
-              >
+              <small class="text-muted">{{ resumen.comprasMes.cantidad }} compras</small>
             </div>
-            <div class="icon bg-info-subtle text-info">
-              <i class="bi bi-bag-check"></i>
-            </div>
+            <div class="icon bg-info-subtle text-info"><i class="bi bi-bag-check"></i></div>
           </div>
         </div>
         <div class="col-6 col-xl-3">
@@ -154,9 +127,7 @@ const accesosVisibles = computed(() =>
               <div class="value" :class="{ 'text-danger': resumen.stockBajo }">
                 {{ resumen.stockBajo }}
               </div>
-              <small class="text-muted"
-                >de {{ resumen.productosActivos }} productos</small
-              >
+              <small class="text-muted">de {{ resumen.totalProductos }} productos</small>
             </div>
             <div class="icon bg-danger-subtle text-danger">
               <i class="bi bi-exclamation-triangle"></i>
@@ -170,14 +141,8 @@ const accesosVisibles = computed(() =>
           <div class="rp-card p-3 h-100">
             <h2 class="h6 mb-3">Ventas de los últimos 7 días</h2>
             <div class="rp-bars">
-              <div
-                v-for="d in resumen.ultimos7Dias"
-                :key="d.fecha"
-                class="rp-bar"
-              >
-                <span class="amt">{{
-                  d.total > 0 ? Math.round(d.total) : ""
-                }}</span>
+              <div v-for="d in resumen.ultimos7Dias" :key="d.fecha" class="rp-bar">
+                <span class="amt">{{ d.total > 0 ? Math.round(d.total) : '' }}</span>
                 <div
                   class="bar"
                   :class="{ zero: d.total === 0 }"
