@@ -1,11 +1,14 @@
+
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import http from '@/plugins/axios'
 import { Button, Dialog, InputText, Select, ToggleSwitch } from 'primevue'
+import { isAxiosError } from 'axios'
 import type { Cliente } from '@/models/cliente'
 import { TIPOS_DOCUMENTO } from '@/helpers'
 
 const ENDPOINT = 'clientes'
+
 const props = defineProps({
   mostrar: Boolean,
   cliente: {
@@ -14,9 +17,14 @@ const props = defineProps({
   },
   modoEdicion: Boolean,
 })
-// 'guardar' entrega el cliente guardado (lo usa ClienteSelector para elegirlo al crearlo)
+
 const emit = defineEmits(['guardar', 'close'])
-const cliente = ref<Cliente>({ ...props.cliente })
+
+const cliente = ref<Cliente>({
+  ...props.cliente,
+})
+
+// Actualizar los datos cuando cambia el cliente recibido
 watch(
   () => props.cliente,
   (newVal) => {
@@ -24,6 +32,7 @@ watch(
   },
 )
 
+// Control de visibilidad del diálogo
 const dialogVisible = computed({
   get: () => props.mostrar,
   set: (value) => {
@@ -31,22 +40,30 @@ const dialogVisible = computed({
   },
 })
 
+// Placeholder según el tipo de documento
 const placeholderDoc = computed(
-  () => TIPOS_DOCUMENTO.find((t) => t.value === cliente.value.tipoDocumento)?.placeholder ?? '',
+  () =>
+    TIPOS_DOCUMENTO.find(
+      (t) => t.value === cliente.value.tipoDocumento,
+    )?.placeholder ?? '',
 )
 
+// Preparar formulario al abrir
 watch(
   () => props.mostrar,
   (nuevoValor) => {
     if (nuevoValor) {
-      // Sin id = alta (puede venir con datos precargados desde ClienteSelector)
-      cliente.value = props.cliente?.id
-        ? { ...props.cliente }
-        : ({ ...props.cliente, tipoDocumento: props.cliente.tipoDocumento ?? 'CI' } as Cliente)
+      const clienteActual = props.cliente ?? ({} as Cliente)
+
+      cliente.value = {
+        ...clienteActual,
+        tipoDocumento: clienteActual.tipoDocumento ?? 'CI',
+      }
     }
   },
 )
 
+// Guardar cliente nuevo o editar uno existente
 async function handleSave() {
   try {
     const body = {
@@ -58,18 +75,35 @@ async function handleSave() {
       telefono: cliente.value.telefono || undefined,
       direccion: cliente.value.direccion || undefined,
     }
+
     let guardado: Cliente
+
     if (props.modoEdicion) {
-      guardado = await http.patch(`${ENDPOINT}/${cliente.value.id}`, body).then((r) => r.data)
+      guardado = await http
+        .patch(`${ENDPOINT}/${cliente.value.id}`, body)
+        .then((r) => r.data)
     } else {
-      guardado = await http.post(ENDPOINT, body).then((r) => r.data)
+      guardado = await http
+        .post(ENDPOINT, body)
+        .then((r) => r.data)
     }
+
     emit('guardar', guardado)
+
     cliente.value = {} as Cliente
     dialogVisible.value = false
-  } catch (error: any) {
-    const msg = error?.response?.data?.message
-    alert(Array.isArray(msg) ? msg.join('\n') : msg)
+  } catch (error: unknown) {
+    if (isAxiosError<{ message?: string | string[] }>(error)) {
+      const msg = error.response?.data?.message
+
+      alert(
+        Array.isArray(msg)
+          ? msg.join('\n')
+          : msg || 'Error al guardar el cliente',
+      )
+    } else {
+      alert('Error inesperado al guardar el cliente')
+    }
   }
 }
 </script>
@@ -91,12 +125,21 @@ async function handleSave() {
           autofocus
         />
       </div>
+
       <div class="flex items-center gap-4 mb-4">
         <label for="apellido" class="font-semibold w-4">Apellido</label>
-        <InputText id="apellido" v-model="cliente.apellido" class="flex-auto" autocomplete="off" />
+        <InputText
+          id="apellido"
+          v-model="cliente.apellido"
+          class="flex-auto"
+          autocomplete="off"
+        />
       </div>
+
       <div class="flex items-center gap-4 mb-4">
-        <label for="tipoDocumento" class="font-semibold w-4">Tipo doc.</label>
+        <label for="tipoDocumento" class="font-semibold w-4">
+          Tipo doc.
+        </label>
         <Select
           id="tipoDocumento"
           v-model="cliente.tipoDocumento"
@@ -106,6 +149,7 @@ async function handleSave() {
           class="flex-auto"
         />
       </div>
+
       <div class="flex items-center gap-4 mb-4">
         <label for="ciNit" class="font-semibold w-4">Documento</label>
         <InputText
@@ -116,10 +160,17 @@ async function handleSave() {
           :placeholder="placeholderDoc"
         />
       </div>
+
       <div class="flex items-center gap-4 mb-4">
         <label for="telefono" class="font-semibold w-4">Teléfono</label>
-        <InputText id="telefono" v-model="cliente.telefono" class="flex-auto" autocomplete="off" />
+        <InputText
+          id="telefono"
+          v-model="cliente.telefono"
+          class="flex-auto"
+          autocomplete="off"
+        />
       </div>
+
       <div class="flex items-center gap-4 mb-4">
         <label for="direccion" class="font-semibold w-4">Dirección</label>
         <InputText
@@ -129,6 +180,7 @@ async function handleSave() {
           autocomplete="off"
         />
       </div>
+
       <div class="flex items-center gap-4 mb-4">
         <label for="estado" class="font-semibold w-4">Estado</label>
         <ToggleSwitch
@@ -136,8 +188,11 @@ async function handleSave() {
           :model-value="cliente.estado !== false"
           @update:model-value="cliente.estado = $event"
         />
-        <span>{{ cliente.estado === false ? 'Inactivo' : 'Activo' }}</span>
+        <span>
+          {{ cliente.estado === false ? 'Inactivo' : 'Activo' }}
+        </span>
       </div>
+
       <div class="flex justify-end gap-2">
         <Button
           type="button"
@@ -145,8 +200,14 @@ async function handleSave() {
           icon="pi pi-times"
           severity="secondary"
           @click="dialogVisible = false"
-        ></Button>
-        <Button type="button" label="Guardar" icon="pi pi-save" @click="handleSave"></Button>
+        />
+
+        <Button
+          type="button"
+          label="Guardar"
+          icon="pi pi-save"
+          @click="handleSave"
+        />
       </div>
     </Dialog>
   </div>
