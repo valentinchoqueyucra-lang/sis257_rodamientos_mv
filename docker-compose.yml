@@ -1,0 +1,58 @@
+services:
+  db-rodapro:
+    image: postgres
+    container_name: db-rodapro
+    restart: always
+    ports:
+      - "5434:5432"
+    networks:
+      - net-rodapro
+    environment:
+      POSTGRES_DB: sis257_rodapro
+      POSTGRES_USER: usr_rodapro
+      POSTGRES_PASSWORD: 123456
+    volumes:
+      - pgdata_rodapro:/var/lib/postgresql
+
+  backend-rodapro:
+    depends_on:
+      - db-rodapro
+    image: be-rodapro
+    container_name: api-rodapro
+    restart: unless-stopped
+    build:
+      context: ./backend_rodapro
+    ports:
+      - 3000:3000
+    networks:
+      - net-rodapro
+    environment:
+      DB_HOST: db-rodapro
+      DB_PORT: 5432
+    volumes:
+      - ./backend_rodapro:/usr/src/app
+      - /usr/src/app/node_modules/
+
+  frontend-rodapro:
+    depends_on:
+      - backend-rodapro
+    image: fe-rodapro
+    container_name: app-rodapro
+    restart: unless-stopped
+    build:
+      context: ./frontend_rodapro
+      dockerfile: Dockerfile
+    ports:
+      - 85:85
+    networks:
+      - net-rodapro
+    volumes:
+      - /usr/src/app/node_modules/
+
+networks:
+  net-rodapro:
+    name: net-rodapro
+    driver: bridge
+
+volumes:
+  pgdata_rodapro:
