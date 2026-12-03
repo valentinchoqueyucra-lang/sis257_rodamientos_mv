@@ -1,0 +1,33 @@
+name: CI backend_rodapro
+
+on:
+  push:
+    branches: [main]
+    paths: ['backend_rodapro/**', '.github/workflows/backend_rodapro-ci.yml']
+  pull_request:
+    branches: [main]
+    paths: ['backend_rodapro/**', '.github/workflows/backend_rodapro-ci.yml']
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend_rodapro
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend_rodapro/package-lock.json
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Pruebas unitarias
+        run: npm test
+
+      - name: Compilar
+        run: npm run build
