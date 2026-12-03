@@ -16,7 +16,7 @@ export class CategoriasService {
       where: { nombre: createCategoriaDto.nombre },
       withDeleted: true,
     });
-    if (categoria) throw new ConflictException('La categoría ya existe');
+    if (categoria) throw new ConflictException('La categoría ${categoria.id} ya existe');
 
     categoria = new Categoria();
     Object.assign(categoria, createCategoriaDto);
