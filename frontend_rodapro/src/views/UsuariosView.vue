@@ -1,25 +1,48 @@
 <script setup lang="ts">
-import CrudView from '../components/CrudView.vue';
-import type { CrudColumn, CrudField, CrudOption } from '../types';
+import UsuarioList from '@/components/usuario/UsuarioList.vue'
+import UsuarioSave from '@/components/usuario/UsuarioSave.vue'
+import { Button } from 'primevue'
+import { computed, ref } from 'vue'
 
-const roles: CrudOption[] = [
-  { value: 'ADMINISTRADOR', label: 'Administrador' },
-  { value: 'VENDEDOR', label: 'Vendedor' },
-  { value: 'ALMACENERO', label: 'Almacenero' },
-];
-const columns: CrudColumn[] = [
-  { key: 'nombreCompleto', label: 'Nombre completo' },
-  { key: 'nombreUsuario', label: 'Usuario' },
-  { key: 'rol', label: 'Rol', format: (v: string) => roles.find((r) => r.value === v)?.label ?? v },
-];
-const fields: CrudField[] = [
-  { key: 'nombreCompleto', label: 'Nombre completo', required: true, maxlength: 120, col: 'col-12' },
-  { key: 'nombreUsuario', label: 'Usuario', required: true, minlength: 3, maxlength: 50, help: 'Letras, números, punto, guion y guion bajo.' },
-  { key: 'rol', label: 'Rol', type: 'select', required: true, options: roles, default: 'VENDEDOR' },
-  { key: 'password', label: 'Contraseña', type: 'password', required: 'create', minlength: 6, maxlength: 72, col: 'col-12', help: 'Dejar vacío para conservar la actual.', helpOnEdit: true },
-];
+const mostrarDialog = ref<boolean>(false)
+const usuarioListRef = ref<typeof UsuarioList | null>(null)
+const usuarioEdit = ref<any>(null)
+const puedeCrear = computed(() => true)
+
+function handleCreate() {
+  usuarioEdit.value = null
+  mostrarDialog.value = true
+}
+
+function handleEdit(usuario: any) {
+  usuarioEdit.value = usuario
+  mostrarDialog.value = true
+}
+
+function handleSave() {
+  usuarioListRef.value?.obtenerLista()
+}
+
+function handleCloseDialog() {
+  mostrarDialog.value = false
+}
 </script>
 
 <template>
-  <CrudView endpoint="/usuarios" entidad="usuario" :columns="columns" :fields="fields" :nombre-fila="(r) => String(r.nombreCompleto)" />
+  <div class="rp-card p-3">
+    <div class="d-flex align-items-center justify-content-between mb-3">
+      <h2 class="h4 m-0">Usuarios</h2>
+      <Button v-if="puedeCrear" label="Crear Nuevo" icon="pi pi-plus" @click="handleCreate" />
+    </div>
+    <UsuarioList ref="usuarioListRef" @edit="handleEdit" />
+    <UsuarioSave
+      :mostrar="mostrarDialog"
+      :usuario="usuarioEdit"
+      :modoEdicion="!!usuarioEdit"
+      @guardar="handleSave"
+      @close="handleCloseDialog"
+    />
+  </div>
 </template>
+
+<style scoped></style>

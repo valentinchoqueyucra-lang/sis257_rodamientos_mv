@@ -1,37 +1,51 @@
 <script setup lang="ts">
-import CrudView from '../components/CrudView.vue';
-import { useAuthStore } from '../stores/auth';
-import { bs } from '../utils/format';
-import type { CrudColumn, CrudField, Producto } from '../types';
+import ProductoList from '@/components/producto/ProductoList.vue'
+import ProductoSave from '@/components/producto/ProductoSave.vue'
+import { Button } from 'primevue'
+import { computed, ref } from 'vue'
+import { useAuthStore } from '@/stores/index'
+import { puedeEscribirCatalogo } from '@/helpers'
 
-const auth = useAuthStore();
-const unidades = ['UNIDAD', 'PAR', 'JUEGO', 'KIT', 'LITRO', 'GALÓN', 'METRO', 'CAJA'].map((u) => ({ value: u, label: u }));
+const mostrarDialog = ref<boolean>(false)
+const productoListRef = ref<typeof ProductoList | null>(null)
+const productoEdit = ref<any>(null)
+const auth = useAuthStore()
+const puedeCrear = computed(() => puedeEscribirCatalogo(auth.rol))
 
-const columns: CrudColumn[] = [
-  { key: 'codigo', label: 'Código' },
-  { key: 'nombre', label: 'Nombre' },
-  { key: 'categoria.nombre', label: 'Categoría' },
-  { key: 'marca', label: 'Marca' },
-  { key: 'precioCompra', label: 'P. compra', num: true, format: (v: number) => bs(v) },
-  { key: 'precioVenta', label: 'P. venta', num: true, format: (v: number) => bs(v) },
-  { key: 'stock', label: 'Stock', num: true, cls: (r: Producto) => (r.stock <= r.stockMinimo ? 'text-danger fw-bold' : '') },
-  { key: 'stockMinimo', label: 'Mínimo', num: true },
-  { key: 'unidadMedida', label: 'Unidad' },
-];
-const fields: CrudField[] = [
-  { key: 'codigo', label: 'Código', required: true, maxlength: 50, help: 'Debe ser único.' },
-  { key: 'idCategoria', label: 'Categoría', type: 'select', required: true, optionsEndpoint: '/categorias' },
-  { key: 'nombre', label: 'Nombre', required: true, maxlength: 150, col: 'col-12' },
-  { key: 'descripcion', label: 'Descripción', type: 'textarea', maxlength: 255, col: 'col-12' },
-  { key: 'marca', label: 'Marca', maxlength: 80 },
-  { key: 'unidadMedida', label: 'Unidad de medida', type: 'select', options: unidades, default: 'UNIDAD' },
-  { key: 'precioCompra', label: 'Precio de compra (Bs)', type: 'number', required: true, min: 0, step: '0.01' },
-  { key: 'precioVenta', label: 'Precio de venta (Bs)', type: 'number', required: true, min: 0, step: '0.01' },
-  { key: 'stock', label: 'Stock inicial', type: 'number', min: 0, step: '1', default: 0, createOnly: true, help: 'Luego el stock solo cambia con compras, ventas o ajustes de inventario.' },
-  { key: 'stockMinimo', label: 'Stock mínimo', type: 'number', min: 0, step: '1', default: 0, help: 'Se alerta cuando el stock llega a este nivel.' },
-];
+function handleCreate() {
+  productoEdit.value = null
+  mostrarDialog.value = true
+}
+
+function handleEdit(producto: any) {
+  productoEdit.value = producto
+  mostrarDialog.value = true
+}
+
+function handleSave() {
+  productoListRef.value?.obtenerLista()
+}
+
+function handleCloseDialog() {
+  mostrarDialog.value = false
+}
 </script>
 
 <template>
-  <CrudView endpoint="/productos" entidad="producto" :columns="columns" :fields="fields" :can-write="auth.hasRole('ADMINISTRADOR', 'ALMACENERO')" />
+  <div class="rp-card p-3">
+    <div class="d-flex align-items-center justify-content-between mb-3">
+      <h2 class="h4 m-0">Productos</h2>
+      <Button v-if="puedeCrear" label="Crear Nuevo" icon="pi pi-plus" @click="handleCreate" />
+    </div>
+    <ProductoList ref="productoListRef" @edit="handleEdit" />
+    <ProductoSave
+      :mostrar="mostrarDialog"
+      :producto="productoEdit"
+      :modoEdicion="!!productoEdit"
+      @guardar="handleSave"
+      @close="handleCloseDialog"
+    />
+  </div>
 </template>
+
+<style scoped></style>
